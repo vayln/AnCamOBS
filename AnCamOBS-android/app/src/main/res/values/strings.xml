@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AnCamOBS</string>
+    <string name="status_standby">STANDBY</string>
+    <string name="status_preview">PREVIEW</string>
+    <string name="status_live">ON AIR</string>
+    <string name="waiting_obs">Menunggu koneksi OBS Studio…</string>
+    <string name="permission_required">Izin Kamera dan Mikrofon diperlukan agar AnCamOBS dapat berjalan.</string>
+    <string name="btn_grant_permission">Berikan Izin</string>
+    <string name="btn_flip_camera">Ganti Kamera</string>
+    <string name="btn_torch">Flash</string>
+    <string name="btn_mute">Audio</string>
+    <string name="btn_dim">Redupkan Layar</string>
+    <string name="btn_settings">Pengaturan</string>
+    <string name="settings_title">Pengaturan AnCamOBS</string>
+    <string name="label_port">Port Server (default 4747)</string>
+    <string name="label_bitrate">Bitrate Video (Mbps)</string>
+    <string name="label_fps">Target FPS</string>
+    <string name="save">Simpan</string>
+    <string name="cancel">Batal</string>
+    <string name="service_channel_name">AnCamOBS Streaming</string>
+    <string name="service_notification_title">AnCamOBS Aktif</string>
+    <string name="service_notification_text">Siap menerima koneksi kamera dari OBS Studio (Tanpa Watermark)</string>
+</resources>
