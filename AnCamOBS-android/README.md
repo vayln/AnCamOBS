@@ -1,26 +1,30 @@
-# AnCamOBS — Aplikasi Android (Watermark-Free)
+# AnCamOBS — Android Camera App (Watermark-Free)
 
-Aplikasi kamera Android pendamping untuk plugin **AnCamOBS** di OBS Studio (`AnCamOBS-plugin`).
-Mengirim video langsung dari sensor kamera (Camera2 → Hardware MediaCodec Surface) ke OBS Studio **tanpa watermark** dengan latensi sangat rendah.
+Companion Android application for the **AnCamOBS** OBS Studio plugin (`AnCamOBS-plugin`).
+Streams video directly from the device's camera sensor (`Camera2 → OpenGL ES 2.0 → Hardware MediaCodec Surface`) to OBS Studio with **zero watermark** and ultra-low latency.
 
-## Fitur
-- **100% Tanpa Watermark** — Pipeline langsung Camera2 → MediaCodec Surface (H.264/HEVC) atau YUV→JPEG (MJPEG).
-- **Dukungan Penuh Protokol AnCamOBS-plugin**:
-  - Video: `AVC/H.264`, `HEVC/H.265`, dan `MJPEG` (hingga 4K 3840×2160 tergantung kemampuan kamera HP)
-  - Audio: `AAC-LC` 48kHz dari mikrofon HP
-  - Auto-Discovery Wi-Fi via mDNS (`_ancamobs._tcp.`)
-  - Koneksi USB via ADB (`adb forward`)
-  - **Tally Light** (`ON AIR` merah / `PREVIEW` hijau / `STANDBY` abu-abu)
-  - Status baterai (`/battery`)
-- **Kontrol Kamera**: Flip kamera depan/belakang, Flash/Torch, Mute mikrofon, Mode Redupkan Layar (hemat baterai), Pengaturan Port/Bitrate/FPS.
+## Features
+- **100% Watermark-Free** — Direct GPU-accelerated camera-to-encoder pipeline.
+- **Full AnCamOBS Protocol Support**:
+  - Video: `AVC/H.264`, `HEVC/H.265`, and `MJPEG` (up to 4K `3840×2160` depending on device hardware).
+  - Audio: `AAC-LC` 48 kHz microphone streaming (`/v2/audio`).
+  - Wi-Fi auto-discovery via mDNS (`_ancamobs._tcp.`).
+  - USB streaming via ADB (`adb forward`).
+  - **Tally Light** (`ON AIR` red / `PREVIEW` green / `STANDBY` gray).
+  - Battery level reporting (`/battery`).
+- **True 1:1 Aspect Ratio & Normalized Orientation** — Automatically matches portrait (`1080×1920`) and landscape (`1920×1080`) without stretching, keeping both front and back cameras upright when flipping.
+- **Camera Controls**:
+  - Manual **Zoom** slider + Pinch-to-Zoom + `1x` reset.
+  - **AF / MF (Manual Focus)** toggle and smooth focus distance slider (`∞` to macro).
+  - Front/Back camera switch, Torch/Flash toggle, Mic Mute, Battery-saving Dim mode, and Port/Bitrate/FPS settings.
 
-## Cara Build APK
-1. Buka folder `AnCamOBS-android` di **Android Studio** (Ladybug / terbaru, JDK 17+).
-2. Tunggu Gradle Sync selesai.
-3. Klik **Build → Build Bundle(s) / APK(s) → Build APK(s)** (atau jalankan langsung ke HP Android via USB Debugging).
-4. Install APK di HP Android (Android 7.0 / API 24 ke atas).
+## Building the APK
+1. Open the `AnCamOBS-android` folder in **Android Studio** (JDK 17+ / Android SDK API 34+).
+2. Wait for Gradle Sync to finish.
+3. Run **Build → Build Bundle(s) / APK(s) → Build APK(s)** (or run `./gradlew assembleDebug`).
+4. Install the APK on your Android device (Android 7.0 / API 24 or higher).
 
-## Cara Menghubungkan ke OBS Studio
-1. Buka **AnCamOBS** di HP Android dan berikan izin Kamera & Mikrofon.
-2. Catat **WiFi IP** dan **Port** (default `4747`) yang tampil di layar, atau hubungkan kabel USB dengan USB Debugging aktif.
-3. Di OBS Studio, tambahkan source **AnCamOBS**, klik **Refresh Device List** (atau pilih **Use WiFi IP**), pilih resolusi & codec, lalu klik **Activate**.
+## Connecting to OBS Studio
+1. Launch **AnCamOBS** on your Android phone and allow Camera & Microphone permissions.
+2. Connect via USB (with USB Debugging enabled) or note the **WiFi IP** and **Port** (`4747`) shown at the top of the screen.
+3. In OBS Studio, add an **AnCamOBS** source, select your device (or **Use WiFi IP**), choose resolution & codec, and click **Activate**.
