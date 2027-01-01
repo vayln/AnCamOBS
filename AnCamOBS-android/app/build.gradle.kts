@@ -10,13 +10,30 @@ android {
         applicationId = "com.ancamobs.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksFile = rootProject.file("ancamobs-release.jks")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("ANCAM_STORE_PASS") ?: "ancamobs2026"
+                keyAlias = System.getenv("ANCAM_KEY_ALIAS") ?: "ancamobs"
+                keyPassword = System.getenv("ANCAM_KEY_PASS") ?: "ancamobs2026"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (rootProject.file("ancamobs-release.jks").exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

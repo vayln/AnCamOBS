@@ -45,7 +45,11 @@ class VideoEncoder(
         Log.i(TAG, "Encoder orientation kept upright (rotation=0 deg, sensorOrientation=$sensorOrientation)")
     }
 
-    fun start(initialSensorOrientation: Int = 90) {
+    fun setNightMode(enabled: Boolean) {
+        glRelay?.setNightMode(enabled)
+    }
+
+    fun start(initialSensorOrientation: Int = 90, initialNightMode: Boolean = false) {
         val mime = when (codecType.lowercase()) {
             "hevc" -> MediaFormat.MIMETYPE_VIDEO_HEVC
             else -> MediaFormat.MIMETYPE_VIDEO_AVC
@@ -82,6 +86,7 @@ class VideoEncoder(
         val relay = GlFrameRelay(rawSurface, width, height, cameraBufferWidth, cameraBufferHeight)
         glRelay = relay
         setCameraOrientation(initialSensorOrientation)
+        relay.setNightMode(initialNightMode)
         inputSurface = relay.start()
 
         encoder.start()

@@ -186,7 +186,7 @@ class AnCamServer(
                     writer = writer,
                     onError = onError
                 )
-                encoder.start(cameraController.sensorOrientation)
+                encoder.start(cameraController.sensorOrientation, cameraController.nightModeEnabled)
                 activeVideoEncoder = encoder
                 cameraController.setEncoderSurface(encoder.inputSurface)
             }
@@ -345,6 +345,12 @@ class AnCamServer(
     fun updateCameraOrientation(sensorOrientation: Int) {
         synchronized(videoLock) {
             activeVideoEncoder?.setCameraOrientation(sensorOrientation)
+        }
+    }
+
+    fun updateNightMode(enabled: Boolean) {
+        synchronized(videoLock) {
+            activeVideoEncoder?.setNightMode(enabled)
         }
     }
 

@@ -50,7 +50,7 @@ class CameraController(private val context: Context) {
     var sensorOrientation: Int = 90
         private set
 
-    // Zoom & Focus state
+    // Zoom, Focus, Exposure & Night Mode state
     var minZoom: Float = 1.0f
         private set
     var maxZoom: Float = 1.0f
@@ -65,11 +65,25 @@ class CameraController(private val context: Context) {
     var focusDistance: Float = 0.0f
         private set
 
+    var aeCompRange: Range<Int> = Range(0, 0)
+        private set
+    var aeCompStep: Float = 0.0f
+        private set
+    var exposureCompensation: Int = 0
+        private set
+    var nightModeEnabled: Boolean = false
+        private set
+
+    private var availableFpsRanges: List<Range<Int>> = emptyList()
+    private var supportsLowLightBoost: Boolean = false
+    private var supportsHqNoiseReduction: Boolean = false
+    private var supportsFastNoiseReduction: Boolean = false
+
     private var activeArraySize: Rect? = null
     private var supportsZoomRatioApi: Boolean = false
 
     var onPreviewSizeChanged: ((Size, Int) -> Unit)? = null
-    var onCapabilitiesChanged: ((minZoom: Float, maxZoom: Float, minFocusDistance: Float) -> Unit)? = null
+    var onCapabilitiesChanged: ((minZoom: Float, maxZoom: Float, minFocusDistance: Float, aeRange: Range<Int>, aeStep: Float) -> Unit)? = null
 
     private val lock = Any()
 
@@ -104,6 +118,41 @@ class CameraController(private val context: Context) {
             focusDistance = diopters.coerceIn(0f, minFocusDistance)
         }
         updateRepeatingRequest()
+    }
+
+    fun setExposureCompensation(evSteps: Int) {
+        synchronized(lock) {
+            if (aeCompRange.lower >= aeCompRange.upper) return
+            exposureCompensation = evSteps.coerceIn(aeCompRange.lower, aeCompRange.upper)
+        }
+        updateRepeatingRequest()
+    }
+
+    /**
+     * Enables or disables Low-Light Night Mode:
+     * - Relaxes AE target FPS lower bound so shutter exposure can extend 2x-4x in dark scenes
+     * - Applies a smart +1.5 EV exposure compensation boost (clamped to device range)
+     * - Enables High-Quality Noise Reduction and Android 15+ Low-Light Boost when available
+     * Returns the effective exposure compensation step applied.
+     */
+    fun setNightMode(enabled: Boolean): Int {
+        val appliedEv: Int
+        synchronized(lock) {
+            nightModeEnabled = enabled
+            if (aeCompRange.lower < aeCompRange.upper && aeCompStep > 0f) {
+                if (enabled) {
+                    if (exposureCompensation <= 0) {
+                        val targetSteps = kotlin.math.round(1.5f / aeCompStep).toInt()
+                        exposureCompensation = targetSteps.coerceIn(aeCompRange.lower, aeCompRange.upper)
+                    }
+                } else {
+                    exposureCompensation = 0
+                }
+            }
+            appliedEv = exposureCompensation
+        }
+        updateRepeatingRequest()
+        return appliedEv
     }
 
     fun chooseOptimalEncoderSize(reqWidth: Int, reqHeight: Int): Size {
@@ -185,8 +234,34 @@ class CameraController(private val context: Context) {
             manualFocusEnabled = false
             focusDistance = 0.0f
 
-            Log.i(TAG, "Camera $cameraId capabilities: zoom=${minZoom}x..${maxZoom}x (api30=$supportsZoomRatioApi), minFocusDist=$minFocusDistance")
-            onCapabilitiesChanged?.invoke(minZoom, maxZoom, minFocusDistance)
+            aeCompRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: Range(0, 0)
+            val stepRational = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+            aeCompStep = stepRational?.toFloat() ?: 0.0f
+            if (nightModeEnabled && aeCompRange.lower < aeCompRange.upper && aeCompStep > 0f) {
+                val targetSteps = kotlin.math.round(1.5f / aeCompStep).toInt()
+                exposureCompensation = targetSteps.coerceIn(aeCompRange.lower, aeCompRange.upper)
+            } else {
+                exposureCompensation = exposureCompensation.coerceIn(aeCompRange.lower, aeCompRange.upper)
+            }
+
+            availableFpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                ?.toList() ?: emptyList()
+
+            val aeModes = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES) ?: IntArray(0)
+            // CaptureRequest.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY == 6 (API 35+)
+            supportsLowLightBoost = Build.VERSION.SDK_INT >= 35 && aeModes.contains(6)
+
+            val nrModes = chars.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: IntArray(0)
+            supportsHqNoiseReduction = nrModes.contains(CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+            supportsFastNoiseReduction = nrModes.contains(CaptureRequest.NOISE_REDUCTION_MODE_FAST)
+
+            Log.i(
+                TAG,
+                "Camera $cameraId capabilities: zoom=${minZoom}x..${maxZoom}x (api30=$supportsZoomRatioApi), " +
+                    "minFocusDist=$minFocusDistance, aeComp=${aeCompRange.lower}..${aeCompRange.upper} (step=$aeCompStep), " +
+                    "fpsRanges=$availableFpsRanges, lowLightBoost=$supportsLowLightBoost"
+            )
+            onCapabilitiesChanged?.invoke(minZoom, maxZoom, minFocusDistance, aeCompRange, aeCompStep)
         } catch (e: Exception) {
             Log.w(TAG, "readCameraCapabilities error: ${e.message}")
         }
@@ -209,6 +284,8 @@ class CameraController(private val context: Context) {
         }
         if (cameraDevice != null) {
             recreateSession()
+        } else if (surface != null) {
+            openCamera()
         }
     }
 
@@ -368,19 +445,40 @@ class CameraController(private val context: Context) {
                     applyFocus(builder)
                     applyZoom(builder)
 
-                    builder.set(
-                        CaptureRequest.CONTROL_AE_MODE,
+                    val aeMode = if (nightModeEnabled && supportsLowLightBoost && Build.VERSION.SDK_INT >= 35) {
+                        6 // CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY
+                    } else {
                         CaptureRequest.CONTROL_AE_MODE_ON
-                    )
+                    }
+                    builder.set(CaptureRequest.CONTROL_AE_MODE, aeMode)
+
+                    if (aeCompRange.lower < aeCompRange.upper) {
+                        builder.set(
+                            CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+                            exposureCompensation.coerceIn(aeCompRange.lower, aeCompRange.upper)
+                        )
+                    }
+
+                    if (nightModeEnabled && supportsHqNoiseReduction) {
+                        builder.set(
+                            CaptureRequest.NOISE_REDUCTION_MODE,
+                            CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY
+                        )
+                    } else if (!nightModeEnabled && supportsFastNoiseReduction) {
+                        builder.set(
+                            CaptureRequest.NOISE_REDUCTION_MODE,
+                            CaptureRequest.NOISE_REDUCTION_MODE_FAST
+                        )
+                    }
+
                     builder.set(
                         CaptureRequest.FLASH_MODE,
                         if (torchEnabled && !useFrontCamera) CaptureRequest.FLASH_MODE_TORCH
                         else CaptureRequest.FLASH_MODE_OFF
                     )
-                    builder.set(
-                        CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
-                        Range(targetFps.coerceAtMost(30), targetFps)
-                    )
+
+                    val fpsRange = selectFpsRange()
+                    builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange)
 
                     session.setRepeatingRequest(builder.build(), null, handler)
                 } catch (e: Exception) {
@@ -388,6 +486,26 @@ class CameraController(private val context: Context) {
                 }
             }
         }
+    }
+
+    private fun selectFpsRange(): Range<Int> {
+        val desiredMax = targetFps.coerceAtLeast(15)
+        if (!nightModeEnabled) {
+            return Range(desiredMax.coerceAtMost(30), desiredMax)
+        }
+        // In Night Mode, prefer a variable FPS range with a low minimum (e.g. 7..30, 10..30, 15..30)
+        // so the camera ISP can automatically use longer shutter exposure in dark rooms.
+        val variableRanges = availableFpsRanges.filter {
+            it.lower < it.upper && it.upper <= desiredMax.coerceAtLeast(30) && it.lower >= 5
+        }
+        if (variableRanges.isNotEmpty()) {
+            // Prefer upper bound closest to desiredMax (capped at 30), then lowest lower bound
+            val targetUpper = desiredMax.coerceAtMost(30)
+            return variableRanges.minWith(
+                compareBy<Range<Int>> { abs(it.upper - targetUpper) }.thenBy { it.lower }
+            )
+        }
+        return Range(10, desiredMax.coerceAtMost(30))
     }
 
     private fun closeCameraOnly() {

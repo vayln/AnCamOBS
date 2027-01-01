@@ -53,8 +53,23 @@ class GlFrameRelay(
             precision mediump float;
             varying vec2 vTexCoord;
             uniform samplerExternalOES sTexture;
+            uniform float uNightBoost;
             void main() {
-                gl_FragColor = texture2D(sTexture, vTexCoord);
+                vec4 tex = texture2D(sTexture, vTexCoord);
+                vec3 color = tex.rgb;
+                if (uNightBoost > 0.01) {
+                    // Highlight-safe shadow/gamma lift for low-light clarity
+                    float gamma = mix(1.0, 0.72, uNightBoost);
+                    vec3 lifted = pow(max(color, vec3(0.0)), vec3(gamma));
+                    float luma = dot(color, vec3(0.299, 0.587, 0.114));
+                    float shadowMask = 1.0 - smoothstep(0.0, 0.55, luma);
+                    lifted = mix(lifted, lifted * (1.0 + 0.25 * uNightBoost), shadowMask);
+                    // Preserve natural color saturation when lifting shadows
+                    float newLuma = dot(lifted, vec3(0.299, 0.587, 0.114));
+                    lifted = mix(vec3(newLuma), lifted, 1.0 + 0.12 * uNightBoost);
+                    color = clamp(lifted, 0.0, 1.0);
+                }
+                gl_FragColor = vec4(color, tex.a);
             }
         """
 
@@ -79,6 +94,7 @@ class GlFrameRelay(
     private var aTexCoordLoc = 0
     private var uMvpMatrixLoc = 0
     private var uTexMatrixLoc = 0
+    private var uNightBoostLoc = -1
 
     private val quadBuf: FloatBuffer = ByteBuffer
         .allocateDirect(FULL_QUAD.size * 4)
@@ -99,10 +115,17 @@ class GlFrameRelay(
     @Volatile
     private var rotationDegrees: Int = 0
 
+    @Volatile
+    private var nightBoost: Float = 0.0f
+
     private val running = AtomicBoolean(false)
 
     fun setRotationDegrees(degrees: Int) {
         rotationDegrees = ((degrees % 360) + 360) % 360
+    }
+
+    fun setNightMode(enabled: Boolean) {
+        nightBoost = if (enabled) 1.0f else 0.0f
     }
 
     fun start(): Surface {
@@ -190,6 +213,7 @@ class GlFrameRelay(
         aTexCoordLoc = GLES20.glGetAttribLocation(program, "aTexCoord")
         uMvpMatrixLoc = GLES20.glGetUniformLocation(program, "uMvpMatrix")
         uTexMatrixLoc = GLES20.glGetUniformLocation(program, "uTexMatrix")
+        uNightBoostLoc = GLES20.glGetUniformLocation(program, "uNightBoost")
 
         val textures = IntArray(1)
         GLES20.glGenTextures(1, textures, 0)
@@ -231,6 +255,9 @@ class GlFrameRelay(
 
             GLES20.glUniformMatrix4fv(uMvpMatrixLoc, 1, false, mvpMatrix, 0)
             GLES20.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
+            if (uNightBoostLoc >= 0) {
+                GLES20.glUniform1f(uNightBoostLoc, nightBoost)
+            }
 
             quadBuf.position(0)
             GLES20.glEnableVertexAttribArray(aPositionLoc)
